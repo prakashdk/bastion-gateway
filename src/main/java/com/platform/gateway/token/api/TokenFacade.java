@@ -1,0 +1,31 @@
+package com.platform.gateway.token.api;
+
+import com.platform.gateway.token.api.dto.IssueTokenCommand;
+import com.platform.gateway.token.api.dto.RefreshTokenCommand;
+import com.platform.gateway.token.api.dto.TokenClaimsDto;
+import com.platform.gateway.token.api.dto.TokenPairResponse;
+
+public interface TokenFacade {
+
+    /**
+     * Issues a new RS256 access token and a rotatable refresh token for an authenticated principal.
+     */
+    TokenPairResponse issueTokens(IssueTokenCommand command);
+
+    /**
+     * Validates an existing refresh token, rotates it to a new refresh token, and issues a fresh
+     * access token pair.
+     */
+    TokenPairResponse refreshTokens(RefreshTokenCommand command);
+
+    /**
+     * Parses, verifies the RS256 signature and standard/custom claims, and checks expiration for an
+     * incoming access JWT.
+     */
+    TokenClaimsDto parseAndValidateAccessToken(String accessToken);
+
+    /**
+     * Revokes a refresh token within the given tenant so it can no longer mint new access tokens.
+     */
+    void revokeRefreshToken(String tenantId, String refreshToken);
+}
