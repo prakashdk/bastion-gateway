@@ -156,21 +156,30 @@ public class RefreshTokenStore {
         return new StoredRefreshToken(normalizedTenant, appId, userId, familyId, roles, expiresAt);
     }
 
-    public void revokeToken(String tenantId, String rawRefreshToken) {
+    public boolean revokeToken(String tenantId, String appId, String rawRefreshToken) {
         if (rawRefreshToken == null || rawRefreshToken.isBlank()) {
-            return;
+            return false;
         }
         String normalizedTenant = requireNonBlankTenant(tenantId);
+        String normalizedAppId = requireNonBlankAppId(appId);
         String key = tokenKey(hashToken(rawRefreshToken));
 
-        Object exists = redisTemplate.opsForHash().get(key, FIELD_STATUS);
-        if (exists == null) {
-            return;
+        Object statusObj = redisTemplate.opsForHash().get(key, FIELD_STATUS);
+        if (statusObj == null) {
+            return false;
         }
 
         String storedTenant = getRequiredField(key, FIELD_TENANT_ID);
         if (!storedTenant.equals(normalizedTenant)) {
             throw new InvalidTokenException("Refresh token does not belong to tenant " + normalizedTenant);
+        }
+
+        String storedAppId = getRequiredField(key, FIELD_APP_ID);
+        if (!storedAppId.equals(normalizedAppId)) {
+            throw new InvalidTokenException("Refresh token does not belong to app " + normalizedAppId);
+        }
+        if (STATUS_REVOKED.equals(statusObj.toString())) {
+            return false;
         }
 
         redisTemplate.opsForHash().put(key, FIELD_STATUS, STATUS_REVOKED);
@@ -182,6 +191,7 @@ public class RefreshTokenStore {
                     : Instant.now(clock).plus(properties.getRefreshTokenTtl());
             revokeFamily(normalizedTenant, UUID.fromString(familyRaw), expiresAt, Instant.now(clock));
         }
+        return true;
     }
 
     private void revokeFamily(String tenantId, UUID familyId, Instant expiresAt, Instant now) {

@@ -154,8 +154,8 @@ public class TokenServiceImpl implements TokenFacade {
     }
 
     @Override
-    public void revokeRefreshToken(String tenantId, String refreshToken) {
-        refreshTokenStore.revokeToken(tenantId, refreshToken);
+    public boolean revokeRefreshToken(String tenantId, String appId, String refreshToken) {
+        return refreshTokenStore.revokeToken(tenantId, appId, refreshToken);
     }
 
     private TokenPairResponse mintPair(

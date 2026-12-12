@@ -25,7 +25,7 @@ public interface TokenFacade {
     TokenClaimsDto parseAndValidateAccessToken(String accessToken);
 
     /**
-     * Revokes a refresh token within the given tenant so it can no longer mint new access tokens.
+     * Revokes a refresh token within the given tenant and app so it can no longer mint new access tokens.
      */
-    void revokeRefreshToken(String tenantId, String refreshToken);
+    boolean revokeRefreshToken(String tenantId, String appId, String refreshToken);
 }

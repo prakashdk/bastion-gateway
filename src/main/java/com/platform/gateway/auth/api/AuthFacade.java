@@ -19,12 +19,12 @@ public interface AuthFacade {
     AuthResponse register(RegisterCommand command);
 
     /**
-     * Rotates a valid refresh token within its tenant and returns an updated token pair.
+     * Rotates a valid refresh token within its tenant and app and returns an updated token pair.
      */
     AuthResponse refresh(RefreshTokenCommand command);
 
     /**
-     * Logs out a session by revoking the supplied refresh token within the target tenant.
+     * Revokes the supplied refresh token within the target tenant and app.
      */
-    void logout(LogoutCommand command);
+    boolean logout(LogoutCommand command);
 }

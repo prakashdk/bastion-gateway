@@ -4,6 +4,14 @@ import com.platform.gateway.audit.api.AuditFacade;
 import com.platform.gateway.audit.api.dto.AuditEventDto;
 import com.platform.gateway.audit.domain.model.AuditActionType;
 import com.platform.gateway.audit.domain.model.AuditOutcome;
+import com.platform.gateway.auth.api.AuthFacade;
+import com.platform.gateway.auth.api.dto.AuthResponse;
+import com.platform.gateway.auth.api.dto.LoginCommand;
+import com.platform.gateway.auth.api.dto.LogoutCommand;
+import com.platform.gateway.auth.domain.exception.AuthenticationFailedException;
+import com.platform.gateway.token.api.dto.RefreshTokenCommand;
+import com.platform.gateway.token.domain.exception.InvalidTokenException;
+import com.platform.gateway.token.domain.exception.TokenExpiredException;
 import com.platform.gateway.web.filter.CorrelationIdFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -11,25 +19,30 @@ import jakarta.validation.constraints.NotBlank;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Objects;
-import java.util.UUID;
 import org.slf4j.MDC;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {
 
+    private final AuthFacade authFacade;
     private final AuditFacade auditFacade;
     private final Clock clock;
 
-    public AuthController(AuditFacade auditFacade, Clock clock) {
+    public AuthController(
+            AuthFacade authFacade,
+            AuditFacade auditFacade,
+            Clock clock
+    ) {
+        this.authFacade = Objects.requireNonNull(authFacade, "authFacade must not be null");
         this.auditFacade = Objects.requireNonNull(auditFacade, "auditFacade must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
@@ -78,30 +91,56 @@ public class AuthController {
     ) {
         Instant now = Instant.now(clock);
         String correlationId = resolveCorrelationId(httpRequest);
-        String userId = request.username().trim();
+        String tenantId = request.tenantId().trim();
+        String appId = request.appId().trim();
+        String username = request.username().trim();
 
-        // Delegate credential check and JWT issuance to your auth/token facades once wired.
-        TokenPairResponse tokens = new TokenPairResponse(
-                "Bearer",
-                "access-" + UUID.randomUUID(),
-                "refresh-" + UUID.randomUUID(),
+        AuthResponse authResponse;
+        try {
+            authResponse = authFacade.login(new LoginCommand(
+                    tenantId,
+                    appId,
+                    username,
+                    request.secret(),
+                    null,
+                    extractClientIp(httpRequest)
+            ));
+        } catch (AuthenticationFailedException ex) {
+            recordAudit(
+                    tenantId,
+                    appId,
+                    username,
+                    httpRequest,
+                    correlationId,
+                    AuditActionType.LOGIN,
+                    AuditOutcome.FAILURE,
+                    "Authentication failed for user " + username,
+                    now
+            );
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials", ex);
+        }
+
+        TokenPairResponse responseBody = new TokenPairResponse(
+                authResponse.tokenType(),
+                authResponse.accessToken(),
+                authResponse.refreshToken(),
                 now,
-                900L
+                authResponse.expiresInSeconds()
         );
 
         recordAudit(
-                request.tenantId().trim(),
-                request.appId().trim(),
-                userId,
+                tenantId,
+                appId,
+                authResponse.userId().toString(),
                 httpRequest,
                 correlationId,
                 AuditActionType.LOGIN,
                 AuditOutcome.SUCCESS,
-                "Issued token pair for user " + userId,
+                "Issued token pair for user " + authResponse.userId(),
                 now
         );
 
-        return ResponseEntity.ok(tokens);
+        return ResponseEntity.ok(responseBody);
     }
 
     @PostMapping("/refresh")
@@ -111,18 +150,44 @@ public class AuthController {
     ) {
         Instant now = Instant.now(clock);
         String correlationId = resolveCorrelationId(httpRequest);
+        String tenantId = request.tenantId().trim();
+        String appId = request.appId().trim();
 
-        TokenPairResponse tokens = new TokenPairResponse(
-                "Bearer",
-                "access-" + UUID.randomUUID(),
-                "refresh-" + UUID.randomUUID(),
+        AuthResponse refreshed;
+        try {
+            refreshed = authFacade.refresh(new RefreshTokenCommand(
+                    request.refreshToken(),
+                    tenantId,
+                    appId,
+                    null,
+                    extractClientIp(httpRequest)
+            ));
+        } catch (InvalidTokenException | TokenExpiredException ex) {
+            recordAudit(
+                    tenantId,
+                    appId,
+                    null,
+                    httpRequest,
+                    correlationId,
+                    AuditActionType.TOKEN_REFRESH,
+                    AuditOutcome.FAILURE,
+                    "Failed to refresh token pair",
+                    now
+            );
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid or expired refresh token");
+        }
+
+        TokenPairResponse responseBody = new TokenPairResponse(
+                refreshed.tokenType(),
+                refreshed.accessToken(),
+                refreshed.refreshToken(),
                 now,
-                900L
+                refreshed.expiresInSeconds()
         );
 
         recordAudit(
-                request.tenantId().trim(),
-                request.appId().trim(),
+                tenantId,
+                appId,
                 null,
                 httpRequest,
                 correlationId,
@@ -132,31 +197,50 @@ public class AuthController {
                 now
         );
 
-        return ResponseEntity.ok(tokens);
+        return ResponseEntity.ok(responseBody);
     }
 
     @PostMapping("/revoke")
     public ResponseEntity<RevokeResponse> revoke(
             @Valid @RequestBody RevokeRequest request,
-            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorizationHeader,
             HttpServletRequest httpRequest
     ) {
         Instant now = Instant.now(clock);
         String correlationId = resolveCorrelationId(httpRequest);
+        String tenantId = request.tenantId().trim();
+        String appId = request.appId().trim();
+
+        boolean revoked;
+        try {
+            revoked = authFacade.logout(new LogoutCommand(tenantId, appId, request.token()));
+        } catch (InvalidTokenException ex) {
+            recordAudit(
+                    tenantId,
+                    appId,
+                    null,
+                    httpRequest,
+                    correlationId,
+                    AuditActionType.TOKEN_REVOKED,
+                    AuditOutcome.FAILURE,
+                    "Failed to revoke supplied token",
+                    now
+            );
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid refresh token", ex);
+        }
 
         recordAudit(
-                request.tenantId().trim(),
-                request.appId().trim(),
+                tenantId,
+                appId,
                 null,
                 httpRequest,
                 correlationId,
                 AuditActionType.TOKEN_REVOKED,
-                AuditOutcome.SUCCESS,
-                "Revoked supplied token",
+                revoked ? AuditOutcome.SUCCESS : AuditOutcome.FAILURE,
+                revoked ? "Revoked supplied token" : "Token not found or already revoked",
                 now
         );
 
-        return ResponseEntity.status(HttpStatus.OK).body(new RevokeResponse(true, now));
+        return ResponseEntity.status(HttpStatus.OK).body(new RevokeResponse(revoked, now));
     }
 
     private void recordAudit(

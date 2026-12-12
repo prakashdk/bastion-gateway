@@ -241,11 +241,13 @@ public class AuthServiceImpl implements AuthFacade {
     }
 
     @Override
-    public void logout(LogoutCommand command) {
+    public boolean logout(LogoutCommand command) {
         Objects.requireNonNull(command, "command must not be null");
         String tenantId = normalizeRequired(command.tenantId(), "tenantId");
+        String appId = normalizeRequired(command.appId(), "appId");
+        validateAppContext(tenantId, appId);
         String refreshToken = requireNonBlank(command.refreshToken(), "refreshToken");
-        tokenFacade.revokeRefreshToken(tenantId, refreshToken);
+        return tokenFacade.revokeRefreshToken(tenantId, appId, refreshToken);
     }
 
     private VerifiedGoogleIdentity resolveVerifiedGoogleIdentity(OAuth2LoginCommand command) {
