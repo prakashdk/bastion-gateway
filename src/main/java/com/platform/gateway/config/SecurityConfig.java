@@ -56,11 +56,15 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/actuator/health", "/actuator/info").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/oauth2/authorize").permitAll()
                         .requestMatchers(
                                 HttpMethod.POST,
                                 "/api/auth/login",
                                 "/api/auth/refresh",
                                 "/api/auth/revoke",
+                                "/oauth2/authorize",
+                                "/oauth2/login",
+                                "/oauth2/token",
                                 /* Swagger */
                                 "/swagger-ui.html",
                                 "/swagger-ui/**",

@@ -1,5 +1,13 @@
 package com.platform.gateway.auth.application;
 
+import java.util.LinkedHashSet;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+
+import org.springframework.stereotype.Service;
+
 import com.platform.gateway.auth.api.AuthFacade;
 import com.platform.gateway.auth.api.dto.AuthResponse;
 import com.platform.gateway.auth.api.dto.LoginCommand;
@@ -20,18 +28,12 @@ import com.platform.gateway.identity.api.dto.LinkIdentityCommand;
 import com.platform.gateway.identity.api.dto.ProvisionUserCommand;
 import com.platform.gateway.identity.api.dto.UserPrincipalDto;
 import com.platform.gateway.identity.api.enums.IdentityProvider;
+import com.platform.gateway.tenant.api.TenantFacade;
 import com.platform.gateway.token.api.TokenFacade;
 import com.platform.gateway.token.api.dto.IssueTokenCommand;
 import com.platform.gateway.token.api.dto.RefreshTokenCommand;
 import com.platform.gateway.token.api.dto.TokenClaimsDto;
 import com.platform.gateway.token.api.dto.TokenPairResponse;
-import com.platform.gateway.tenant.api.TenantFacade;
-import java.util.LinkedHashSet;
-import java.util.Locale;
-import java.util.Objects;
-import java.util.Set;
-import java.util.UUID;
-import org.springframework.stereotype.Service;
 
 @Service
 public class AuthServiceImpl implements AuthFacade {
@@ -65,6 +67,17 @@ public class AuthServiceImpl implements AuthFacade {
 
     @Override
     public AuthResponse login(LoginCommand command) {
+        UserPrincipalDto principal = authenticate(command);
+        return issueAuthResponse(
+                principal.tenantId(),
+                normalizeRequired(command.appId(), "appId"),
+                principal.userId(),
+                principal.roles()
+        );
+    }
+
+    @Override
+    public UserPrincipalDto authenticate(LoginCommand command) {
         Objects.requireNonNull(command, "command must not be null");
         String tenantId = normalizeRequired(command.tenantId(), "tenantId");
         String appId = normalizeRequired(command.appId(), "appId");
@@ -80,9 +93,12 @@ public class AuthServiceImpl implements AuthFacade {
 
             passwordAuthenticator.verify(password, credential.secretHash());
 
-            identityFacade.recordLoginSuccess(tenantId, IdentityProvider.EMAIL_PASSWORD, identifier);
             UserPrincipalDto principal = credential.principal();
-            return issueAuthResponse(tenantId, appId, principal.userId(), principal.roles());
+            if (!principal.canAuthenticate()) {
+                throw new AuthenticationFailedException("Account is not active");
+            }
+            identityFacade.recordLoginSuccess(tenantId, IdentityProvider.EMAIL_PASSWORD, identifier);
+            return principal;
         } catch (AuthenticationFailedException ex) {
             throw ex;
         } catch (RuntimeException ex) {

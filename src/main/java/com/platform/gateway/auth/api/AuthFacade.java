@@ -4,6 +4,7 @@ import com.platform.gateway.auth.api.dto.AuthResponse;
 import com.platform.gateway.auth.api.dto.LoginCommand;
 import com.platform.gateway.auth.api.dto.LogoutCommand;
 import com.platform.gateway.auth.api.dto.RegisterCommand;
+import com.platform.gateway.identity.api.dto.UserPrincipalDto;
 import com.platform.gateway.token.api.dto.RefreshTokenCommand;
 
 public interface AuthFacade {
@@ -12,6 +13,11 @@ public interface AuthFacade {
      * Authenticates a principal within a tenant and issues a fresh access/refresh token pair.
      */
     AuthResponse login(LoginCommand command);
+
+    /**
+     * Authenticates a principal without issuing tokens.
+     */
+    UserPrincipalDto authenticate(LoginCommand command);
 
     /**
      * Registers a new account in the target tenant and issues an initial access/refresh token pair.
