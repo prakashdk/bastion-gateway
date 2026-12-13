@@ -12,6 +12,8 @@ import com.platform.gateway.auth.domain.exception.AuthenticationFailedException;
 import com.platform.gateway.token.api.dto.RefreshTokenCommand;
 import com.platform.gateway.token.domain.exception.InvalidTokenException;
 import com.platform.gateway.token.domain.exception.TokenExpiredException;
+import com.platform.gateway.web.filter.BearerTokenAuthenticationFilter;
+import com.platform.gateway.web.filter.BearerTokenAuthenticationFilter.BearerPrincipal;
 import com.platform.gateway.web.filter.CorrelationIdFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -24,6 +26,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -82,6 +85,28 @@ public class AuthController {
             boolean revoked,
             Instant revokedAt
     ) {
+    }
+
+    public record PrincipalResponse(
+            String subjectId,
+            String tenantId,
+            String appId,
+            java.util.List<String> roles
+    ) {
+    }
+
+    @GetMapping("/me")
+    public PrincipalResponse me(HttpServletRequest request) {
+        Object principal = request.getAttribute(BearerTokenAuthenticationFilter.AUTHENTICATED_PRINCIPAL_ATTR);
+        if (!(principal instanceof BearerPrincipal bearerPrincipal)) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "A valid access token is required");
+        }
+        return new PrincipalResponse(
+                bearerPrincipal.subject(),
+                bearerPrincipal.tenantId(),
+                bearerPrincipal.appId(),
+                bearerPrincipal.roles()
+        );
     }
 
     @PostMapping("/login")

@@ -25,6 +25,11 @@ public interface AuthFacade {
     AuthResponse register(RegisterCommand command);
 
     /**
+     * Registers a customer account with the server-assigned CUSTOMER role.
+     */
+    AuthResponse registerCustomer(RegisterCommand command);
+
+    /**
      * Rotates a valid refresh token within its tenant and app and returns an updated token pair.
      */
     AuthResponse refresh(RefreshTokenCommand command);

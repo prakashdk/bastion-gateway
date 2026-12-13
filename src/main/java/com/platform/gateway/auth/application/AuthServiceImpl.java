@@ -39,6 +39,7 @@ import com.platform.gateway.token.api.dto.TokenPairResponse;
 public class AuthServiceImpl implements AuthFacade {
 
     private static final String DEFAULT_ROLE = "USER";
+    private static final String CUSTOMER_ROLE = "CUSTOMER";
 
     private final IdentityFacade identityFacade;
     private final TokenFacade tokenFacade;
@@ -109,6 +110,15 @@ public class AuthServiceImpl implements AuthFacade {
 
     @Override
     public AuthResponse register(RegisterCommand command) {
+        return registerWithRole(command, DEFAULT_ROLE);
+    }
+
+    @Override
+    public AuthResponse registerCustomer(RegisterCommand command) {
+        return registerWithRole(command, CUSTOMER_ROLE);
+    }
+
+    private AuthResponse registerWithRole(RegisterCommand command, String assignedRole) {
         Objects.requireNonNull(command, "command must not be null");
         String tenantId = normalizeRequired(command.tenantId(), "tenantId");
         String appId = normalizeRequired(command.appId(), "appId");
@@ -132,7 +142,7 @@ public class AuthServiceImpl implements AuthFacade {
                             hashedPassword,
                             false,
                             command.displayName(),
-                            Set.of(DEFAULT_ROLE)
+                            Set.of(assignedRole)
                     )
             );
             identityFacade.recordLoginSuccess(tenantId, IdentityProvider.EMAIL_PASSWORD, email);
