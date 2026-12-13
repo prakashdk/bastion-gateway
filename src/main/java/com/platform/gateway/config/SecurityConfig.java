@@ -60,7 +60,7 @@ public class SecurityConfig {
                         .requestMatchers(
                                 HttpMethod.POST,
                                 "/api/auth/login",
-                                "/api/auth/register/customer",
+                                "/api/auth/register",
                                 "/api/auth/refresh",
                                 "/api/auth/revoke",
                                 "/oauth2/authorize",

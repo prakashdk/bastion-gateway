@@ -25,12 +25,12 @@ import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/auth/register")
-public class CustomerRegistrationController {
+public class UserRegistrationController {
 
     private final AuthFacade authFacade;
     private final AuthorizationCodeService authorizationCodeService;
 
-    public CustomerRegistrationController(
+    public UserRegistrationController(
             AuthFacade authFacade,
             AuthorizationCodeService authorizationCodeService
     ) {
@@ -39,17 +39,17 @@ public class CustomerRegistrationController {
                 authorizationCodeService, "authorizationCodeService must not be null");
     }
 
-    public record CustomerRegistrationRequest(
+    public record UserRegistrationRequest(
             @NotBlank @Email String email,
             @NotBlank String password,
             String displayName
     ) {
     }
 
-    @PostMapping("/customer")
-    public ResponseEntity<AuthResponse> registerCustomer(
+    @PostMapping
+    public ResponseEntity<AuthResponse> registerUser(
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
-            @Valid @RequestBody CustomerRegistrationRequest request,
+            @Valid @RequestBody UserRegistrationRequest request,
             HttpServletRequest httpRequest
     ) {
         ClientCredentials credentials = parseBasicCredentials(authorization);
@@ -59,7 +59,7 @@ public class CustomerRegistrationController {
         }
 
         try {
-            AuthResponse response = authFacade.registerCustomer(new RegisterCommand(
+            AuthResponse response = authFacade.register(new RegisterCommand(
                     authorizationCodeService.getTenantId(),
                     authorizationCodeService.getAppId(),
                     request.email(),
