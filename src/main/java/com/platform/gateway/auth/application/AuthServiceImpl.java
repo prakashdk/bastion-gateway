@@ -243,6 +243,8 @@ public class AuthServiceImpl implements AuthFacade {
                                     null,
                                     true,
                                     email,
+                                    email,
+                                    null,
                                     Set.of(DEFAULT_ROLE)
                             )
                     ));

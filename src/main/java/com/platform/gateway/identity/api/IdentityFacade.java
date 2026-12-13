@@ -5,6 +5,8 @@ import java.util.UUID;
 
 import com.platform.gateway.identity.api.dto.LinkIdentityCommand;
 import com.platform.gateway.identity.api.dto.ProvisionUserCommand;
+import com.platform.gateway.identity.api.dto.UpdateUserProfileCommand;
+import com.platform.gateway.identity.api.dto.UserProfileDto;
 import com.platform.gateway.identity.api.dto.UserPrincipalDto;
 import com.platform.gateway.identity.api.enums.IdentityProvider;
 
@@ -34,6 +36,16 @@ public interface IdentityFacade {
      * Fetches the canonical principal for a known user ID and tenant.
      */
     Optional<UserPrincipalDto> findPrincipalById(String tenantId, UUID userId);
+
+    /**
+     * Fetches contact and display details for a user in the specified tenant.
+     */
+    Optional<UserProfileDto> findProfileById(String tenantId, UUID userId);
+
+    /**
+     * Updates editable profile fields without changing the user's login identity.
+     */
+    UserProfileDto updateProfile(UpdateUserProfileCommand command);
 
     /**
      * Records a successful authentication event on the matched identity.

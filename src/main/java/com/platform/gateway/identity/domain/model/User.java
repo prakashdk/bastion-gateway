@@ -3,6 +3,7 @@ package com.platform.gateway.identity.domain.model;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.LinkedHashSet;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -15,6 +16,8 @@ public class User {
     private final UUID id;
     private final String tenantId;
     private String displayName;
+    private String email;
+    private String phoneNumber;
     private UserStatus status;
     private final Set<String> roles;
     private final Instant createdAt;
@@ -24,6 +27,8 @@ public class User {
             UUID id,
             String tenantId,
             String displayName,
+            String email,
+            String phoneNumber,
             UserStatus status,
             Set<String> roles,
             Instant createdAt,
@@ -32,6 +37,8 @@ public class User {
         this.id = Objects.requireNonNull(id, "id must not be null");
         this.tenantId = normalizeTenantId(tenantId);
         this.displayName = sanitizeDisplayName(displayName);
+        this.email = sanitizeEmail(email);
+        this.phoneNumber = sanitizePhoneNumber(phoneNumber);
         this.status = Objects.requireNonNull(status, "status must not be null");
         this.roles = normalizeRoles(roles);
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt must not be null");
@@ -44,6 +51,17 @@ public class User {
             Set<String> initialRoles,
             Instant now
     ) {
+        return createNew(tenantId, displayName, null, null, initialRoles, now);
+    }
+
+    public static User createNew(
+            String tenantId,
+            String displayName,
+            String email,
+            String phoneNumber,
+            Set<String> initialRoles,
+            Instant now
+    ) {
         Instant timestamp = Objects.requireNonNull(now, "now must not be null");
         Set<String> effectiveRoles = (initialRoles == null || initialRoles.isEmpty())
                 ? Set.of("USER")
@@ -52,6 +70,8 @@ public class User {
                 UUID.randomUUID(),
                 tenantId,
                 displayName,
+                email,
+                phoneNumber,
                 UserStatus.ACTIVE,
                 effectiveRoles,
                 timestamp,
@@ -68,7 +88,31 @@ public class User {
             Instant createdAt,
             Instant updatedAt
     ) {
-        return new User(id, tenantId, displayName, status, roles, createdAt, updatedAt);
+        return rehydrate(id, tenantId, displayName, null, null, status, roles, createdAt, updatedAt);
+    }
+
+    public static User rehydrate(
+            UUID id,
+            String tenantId,
+            String displayName,
+            String email,
+            String phoneNumber,
+            UserStatus status,
+            Set<String> roles,
+            Instant createdAt,
+            Instant updatedAt
+    ) {
+        return new User(
+                id,
+                tenantId,
+                displayName,
+                email,
+                phoneNumber,
+                status,
+                roles,
+                createdAt,
+                updatedAt
+        );
     }
 
     public void ensureCanAuthenticate() {
@@ -79,6 +123,11 @@ public class User {
 
     public void updateDisplayName(String newDisplayName, Instant now) {
         this.displayName = sanitizeDisplayName(newDisplayName);
+        this.updatedAt = Objects.requireNonNull(now, "now must not be null");
+    }
+
+    public void updatePhoneNumber(String newPhoneNumber, Instant now) {
+        this.phoneNumber = sanitizePhoneNumber(newPhoneNumber);
         this.updatedAt = Objects.requireNonNull(now, "now must not be null");
     }
 
@@ -128,6 +177,22 @@ public class User {
         return trimmed.isEmpty() ? null : trimmed;
     }
 
+    private static String sanitizeEmail(String email) {
+        if (email == null) {
+            return null;
+        }
+        String normalized = email.trim().toLowerCase(Locale.ROOT);
+        return normalized.isEmpty() ? null : normalized;
+    }
+
+    private static String sanitizePhoneNumber(String phoneNumber) {
+        if (phoneNumber == null) {
+            return null;
+        }
+        String trimmed = phoneNumber.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
     private static Set<String> normalizeRoles(Set<String> rawRoles) {
         Set<String> result = new LinkedHashSet<>();
         if (rawRoles != null) {
@@ -157,6 +222,14 @@ public class User {
 
     public String getDisplayName() {
         return displayName;
+    }
+
+    public String getEmail() {
+        return email;
+    }
+
+    public String getPhoneNumber() {
+        return phoneNumber;
     }
 
     public UserStatus getStatus() {

@@ -14,6 +14,8 @@ import org.springframework.transaction.annotation.Transactional;
 import com.platform.gateway.identity.api.IdentityFacade;
 import com.platform.gateway.identity.api.dto.LinkIdentityCommand;
 import com.platform.gateway.identity.api.dto.ProvisionUserCommand;
+import com.platform.gateway.identity.api.dto.UpdateUserProfileCommand;
+import com.platform.gateway.identity.api.dto.UserProfileDto;
 import com.platform.gateway.identity.api.dto.UserPrincipalDto;
 import com.platform.gateway.identity.api.enums.IdentityProvider;
 import com.platform.gateway.identity.domain.exception.IdentityAlreadyLinkedException;
@@ -168,6 +170,43 @@ public class IdentityServiceImpl implements IdentityFacade {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public Optional<UserProfileDto> findProfileById(String tenantId, UUID userId) {
+        Objects.requireNonNull(tenantId, "tenantId must not be null");
+        Objects.requireNonNull(userId, "userId must not be null");
+
+        return userRepository.findByIdAndTenantId(userId, tenantId)
+                .map(mapper::toDomain)
+                .map(user -> {
+                    user.ensureCanAuthenticate();
+                    return user;
+                })
+                .map(mapper::toUserProfileDto);
+    }
+
+    @Override
+    @Transactional
+    public UserProfileDto updateProfile(UpdateUserProfileCommand command) {
+        Objects.requireNonNull(command, "command must not be null");
+        User user = loadUserOrThrow(command.userId(), command.tenantId());
+        user.ensureCanAuthenticate();
+        Instant now = Instant.now(clock);
+
+        if (command.displayName() != null) {
+            user.updateDisplayName(command.displayName(), now);
+        }
+        if (command.phoneNumber() != null) {
+            String phoneNumber = command.phoneNumber().isBlank()
+                    ? null
+                    : identifierNormalizer.normalize(IdentityProvider.PHONE_OTP, command.phoneNumber());
+            user.updatePhoneNumber(phoneNumber, now);
+        }
+
+        UserJpaEntity saved = userRepository.save(mapper.toJpaEntity(user));
+        return mapper.toUserProfileDto(mapper.toDomain(saved));
+    }
+
+    @Override
     @Transactional
     public void recordLoginSuccess(
             String tenantId,
@@ -199,9 +238,27 @@ public class IdentityServiceImpl implements IdentityFacade {
     }
 
     private User createAndSaveUser(ProvisionUserCommand command, Instant now) {
+        String email = command.email();
+        if (email == null && command.provider().isEmailChannel()) {
+            email = command.rawIdentifier();
+        }
+        if (email != null) {
+            email = identifierNormalizer.normalizeEmail(email);
+        }
+
+        String phoneNumber = command.phoneNumber();
+        if (phoneNumber == null && command.provider().isPhoneChannel()) {
+            phoneNumber = command.rawIdentifier();
+        }
+        if (phoneNumber != null) {
+            phoneNumber = identifierNormalizer.normalize(IdentityProvider.PHONE_OTP, phoneNumber);
+        }
+
         User newUser = User.createNew(
                 command.tenantId(),
                 command.displayName(),
+                email,
+                phoneNumber,
                 command.initialRoles(),
                 now
         );

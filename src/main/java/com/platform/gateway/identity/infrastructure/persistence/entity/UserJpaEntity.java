@@ -38,6 +38,12 @@ public class UserJpaEntity {
     @Column(name = "display_name", length = 255)
     private String displayName;
 
+    @Column(name = "email", length = 320)
+    private String email;
+
+    @Column(name = "phone_number", length = 32)
+    private String phoneNumber;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 32)
     private UserStatus status;
@@ -63,6 +69,8 @@ public class UserJpaEntity {
             UUID id,
             String tenantId,
             String displayName,
+            String email,
+            String phoneNumber,
             UserStatus status,
             Set<String> roles,
             Instant createdAt,
@@ -71,10 +79,24 @@ public class UserJpaEntity {
         this.id = id;
         this.tenantId = tenantId;
         this.displayName = displayName;
+        this.email = email;
+        this.phoneNumber = phoneNumber;
         this.status = status;
         this.roles = roles == null ? new LinkedHashSet<>() : new LinkedHashSet<>(roles);
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
+    }
+
+    public UserJpaEntity(
+            UUID id,
+            String tenantId,
+            String displayName,
+            UserStatus status,
+            Set<String> roles,
+            Instant createdAt,
+            Instant updatedAt
+    ) {
+        this(id, tenantId, displayName, null, null, status, roles, createdAt, updatedAt);
     }
 
     public UUID getId() {
@@ -87,6 +109,14 @@ public class UserJpaEntity {
 
     public String getDisplayName() {
         return displayName;
+    }
+
+    public String getEmail() {
+        return email;
+    }
+
+    public String getPhoneNumber() {
+        return phoneNumber;
     }
 
     public UserStatus getStatus() {

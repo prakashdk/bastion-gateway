@@ -3,6 +3,7 @@ package com.platform.gateway.identity.infrastructure.persistence.mapper;
 import java.util.Objects;
 
 import com.platform.gateway.identity.api.dto.UserPrincipalDto;
+import com.platform.gateway.identity.api.dto.UserProfileDto;
 import com.platform.gateway.identity.domain.model.User;
 import com.platform.gateway.identity.domain.model.UserIdentity;
 import com.platform.gateway.identity.infrastructure.persistence.entity.UserIdentityJpaEntity;
@@ -16,6 +17,8 @@ public class IdentityPersistenceMapper {
                 user.getId(),
                 user.getTenantId(),
                 user.getDisplayName(),
+                user.getEmail(),
+                user.getPhoneNumber(),
                 user.getStatus(),
                 user.getRoles(),
                 user.getCreatedAt(),
@@ -29,6 +32,8 @@ public class IdentityPersistenceMapper {
                 entity.getId(),
                 entity.getTenantId(),
                 entity.getDisplayName(),
+                entity.getEmail(),
+                entity.getPhoneNumber(),
                 entity.getStatus(),
                 entity.getRoles(),
                 entity.getCreatedAt(),
@@ -74,6 +79,17 @@ public class IdentityPersistenceMapper {
                 user.getDisplayName(),
                 user.getRoles(),
                 user.getStatus()
+        );
+    }
+
+    public UserProfileDto toUserProfileDto(User user) {
+        Objects.requireNonNull(user, "user must not be null");
+        return new UserProfileDto(
+                user.getId(),
+                user.getTenantId(),
+                user.getDisplayName(),
+                user.getEmail(),
+                user.getPhoneNumber()
         );
     }
 }
