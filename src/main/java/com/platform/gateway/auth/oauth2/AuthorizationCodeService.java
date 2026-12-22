@@ -12,7 +12,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -25,46 +24,31 @@ import com.platform.gateway.token.api.dto.TokenPairResponse;
 @Service
 public class AuthorizationCodeService {
 
-    private final String clientId;
-    private final String clientSecret;
-    private final String redirectUri;
-    private final Duration codeTtl;
-    private final String tenantId;
-    private final String appId;
+    private static final Duration CODE_TTL = Duration.ofMinutes(2);
+
+    private final OAuthClientRegistryService oauthClientRegistryService;
     private final TokenFacade tokenFacade;
     private final Clock clock;
     private final SecureRandom secureRandom = new SecureRandom();
     private final Map<String, AuthorizationCodeGrant> grants = new ConcurrentHashMap<>();
 
     public AuthorizationCodeService(
-            @Value("${bastion.oauth2.freestep.client-id}") String clientId,
-            @Value("${bastion.oauth2.freestep.client-secret}") String clientSecret,
-            @Value("${bastion.oauth2.freestep.redirect-uri}") String redirectUri,
-            @Value("${bastion.oauth2.freestep.authorization-code-ttl:PT2M}") Duration codeTtl,
-            @Value("${bastion.oauth2.freestep.tenant-id}") String tenantId,
-            @Value("${bastion.oauth2.freestep.app-id}") String appId,
+            OAuthClientRegistryService oauthClientRegistryService,
             TokenFacade tokenFacade,
             Clock clock
     ) {
-        this.clientId = requireNonBlank(clientId, "clientId");
-        this.clientSecret = clientSecret == null ? "" : clientSecret;
-        this.redirectUri = requireNonBlank(redirectUri, "redirectUri");
-        this.codeTtl = Objects.requireNonNull(codeTtl, "codeTtl must not be null");
-        if (codeTtl.isZero() || codeTtl.isNegative()) {
-            throw new IllegalArgumentException("codeTtl must be positive");
-        }
-        this.tenantId = requireNonBlank(tenantId, "tenantId");
-        this.appId = requireNonBlank(appId, "appId");
+        this.oauthClientRegistryService = Objects.requireNonNull(
+                oauthClientRegistryService, "oauthClientRegistryService must not be null");
         this.tokenFacade = Objects.requireNonNull(tokenFacade, "tokenFacade must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
     }
 
-    public String getTenantId() {
-        return tenantId;
+    public String getTenantId(String clientId) {
+        return oauthClientRegistryService.requireEnabledClient(clientId).tenantId();
     }
 
-    public String getAppId() {
-        return appId;
+    public String getAppId(String clientId) {
+        return oauthClientRegistryService.requireEnabledClient(clientId).appId();
     }
 
     public void validateAuthorizationRequest(
@@ -74,13 +58,9 @@ public class AuthorizationCodeService {
             String codeChallenge,
             String codeChallengeMethod
     ) {
-        if (clientSecret.isBlank()) {
-            throw new ResponseStatusException(
-                    HttpStatus.SERVICE_UNAVAILABLE, "OAuth client secret is not configured");
-        }
-        if (!clientId.equals(requestedClientId)
-                || !"code".equals(responseType)
-                || !redirectUri.equals(requestedRedirectUri)) {
+        OAuthClientDetails client = oauthClientRegistryService.requireEnabledClient(requestedClientId);
+        if (!"code".equals(responseType)
+                || !client.redirectUri().equals(requestedRedirectUri)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid authorization request");
         }
         if (!"S256".equals(codeChallengeMethod)
@@ -91,17 +71,17 @@ public class AuthorizationCodeService {
     }
 
     public boolean authenticateClient(String suppliedClientId, String suppliedSecret) {
-        if (clientSecret.isBlank() || suppliedClientId == null || suppliedSecret == null) {
-            return false;
-        }
-        return constantTimeEquals(clientId, suppliedClientId)
-                && constantTimeEquals(clientSecret, suppliedSecret);
+        return oauthClientRegistryService.authenticateClient(suppliedClientId, suppliedSecret);
     }
 
-    public String issueCode(UserPrincipalDto principal, String codeChallenge) {
+    public String issueCode(String clientId, UserPrincipalDto principal, String codeChallenge) {
         Objects.requireNonNull(principal, "principal must not be null");
+        OAuthClientDetails client = oauthClientRegistryService.requireEnabledClient(clientId);
         if (!principal.canAuthenticate()) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Account is not active");
+        }
+        if (!client.tenantId().equals(principal.tenantId())) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User does not belong to this OAuth client");
         }
         Instant now = Instant.now(clock);
         grants.entrySet().removeIf(entry -> !now.isBefore(entry.getValue().expiresAt()));
@@ -113,21 +93,23 @@ public class AuthorizationCodeService {
         grants.put(code, new AuthorizationCodeGrant(
                 principal.userId(),
                 principal.tenantId(),
-                appId,
+                client.appId(),
                 roles,
-                clientId,
-                redirectUri,
+                client.clientId(),
+                client.redirectUri(),
                 codeChallenge,
-                now.plus(codeTtl)
+                now.plus(CODE_TTL)
         ));
         return code;
     }
 
     public TokenPairResponse redeemCode(
+            String clientId,
             String code,
             String requestedRedirectUri,
             String codeVerifier
     ) {
+        OAuthClientDetails client = oauthClientRegistryService.requireEnabledClient(clientId);
         if (code == null || code.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid authorization code");
         }
@@ -135,9 +117,9 @@ public class AuthorizationCodeService {
         if (grant == null || !Instant.now(clock).isBefore(grant.expiresAt())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid or expired authorization code");
         }
-        if (!redirectUri.equals(requestedRedirectUri)
+        if (!client.redirectUri().equals(requestedRedirectUri)
                 || !grant.redirectUri().equals(requestedRedirectUri)
-                || !constantTimeEquals(clientId, grant.clientId())
+                || !constantTimeEquals(client.clientId(), grant.clientId())
                 || !validCodeVerifier(codeVerifier)
                 || !constantTimeEquals(grant.codeChallenge(), codeChallenge(codeVerifier))) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid or expired authorization code");
@@ -169,15 +151,6 @@ public class AuthorizationCodeService {
                 expected.getBytes(StandardCharsets.UTF_8),
                 supplied.getBytes(StandardCharsets.UTF_8)
         );
-    }
-
-    private static String requireNonBlank(String value, String fieldName) {
-        Objects.requireNonNull(value, fieldName + " must not be null");
-        String trimmed = value.trim();
-        if (trimmed.isEmpty()) {
-            throw new IllegalArgumentException(fieldName + " must not be blank");
-        }
-        return trimmed;
     }
 
     private record AuthorizationCodeGrant(

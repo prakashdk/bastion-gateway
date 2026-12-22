@@ -60,8 +60,8 @@ public class UserRegistrationController {
 
         try {
             AuthResponse response = authFacade.register(new RegisterCommand(
-                    authorizationCodeService.getTenantId(),
-                    authorizationCodeService.getAppId(),
+                    authorizationCodeService.getTenantId(credentials.clientId()),
+                    authorizationCodeService.getAppId(credentials.clientId()),
                     request.email(),
                     request.password(),
                     request.displayName(),

@@ -87,6 +87,7 @@ public class OAuthAuthorizationController {
 
         HttpSession session = request.getSession(true);
         session.setAttribute(AUTH_REQUEST_ATTRIBUTE, new PendingAuthorization(
+                client_id,
                 state,
                 code_challenge,
                 redirect_uri
@@ -114,28 +115,31 @@ public class OAuthAuthorizationController {
 
         String normalizedUsername = username.trim();
         Instant now = Instant.now(clock);
+        String tenantId = authorizationCodeService.getTenantId(pending.clientId());
+        String appId = authorizationCodeService.getAppId(pending.clientId());
         UserPrincipalDto principal;
         try {
             principal = authFacade.authenticate(new LoginCommand(
-                    authorizationCodeService.getTenantId(),
-                    authorizationCodeService.getAppId(),
+                    tenantId,
+                    appId,
                     normalizedUsername,
                     password,
                     null,
                     extractClientIp(request)
             ));
         } catch (AuthenticationFailedException ex) {
-            recordLoginAudit(normalizedUsername, request, AuditOutcome.FAILURE, now);
+            recordLoginAudit(tenantId, appId, normalizedUsername, request, AuditOutcome.FAILURE, now);
             String nextCsrf = newCsrfToken();
             session.setAttribute(LOGIN_CSRF_ATTRIBUTE, nextCsrf);
             return loginPage(nextCsrf, "Sign-in failed. Check your credentials and try again.", HttpStatus.UNAUTHORIZED);
         }
 
         request.changeSessionId();
-        String code = authorizationCodeService.issueCode(principal, pending.codeChallenge());
+        String code = authorizationCodeService.issueCode(
+                pending.clientId(), principal, pending.codeChallenge());
         session.removeAttribute(AUTH_REQUEST_ATTRIBUTE);
         session.removeAttribute(LOGIN_CSRF_ATTRIBUTE);
-        recordLoginAudit(principal.userId().toString(), request, AuditOutcome.SUCCESS, now);
+        recordLoginAudit(tenantId, appId, principal.userId().toString(), request, AuditOutcome.SUCCESS, now);
 
         String redirect = UriComponentsBuilder.fromUriString(pending.redirectUri())
                 .queryParam("code", code)
@@ -166,6 +170,7 @@ public class OAuthAuthorizationController {
 
         try {
             TokenPairResponse pair = authorizationCodeService.redeemCode(
+                    credentials.clientId(),
                     form.getFirst("code"),
                     form.getFirst("redirect_uri"),
                     form.getFirst("code_verifier")
@@ -245,6 +250,8 @@ public class OAuthAuthorizationController {
     }
 
     private void recordLoginAudit(
+            String tenantId,
+            String appId,
             String principal,
             HttpServletRequest request,
             AuditOutcome outcome,
@@ -253,8 +260,8 @@ public class OAuthAuthorizationController {
         String correlationId = resolveCorrelationId(request);
         auditFacade.recordEvent(new AuditEventDto(
                 null,
-                authorizationCodeService.getTenantId(),
-                authorizationCodeService.getAppId(),
+                tenantId,
+                appId,
                 principal,
                 extractClientIp(request),
                 request.getHeader(HttpHeaders.USER_AGENT),
@@ -289,7 +296,12 @@ public class OAuthAuthorizationController {
         );
     }
 
-    private record PendingAuthorization(String state, String codeChallenge, String redirectUri) {
+    private record PendingAuthorization(
+            String clientId,
+            String state,
+            String codeChallenge,
+            String redirectUri
+    ) {
     }
 
     private record ClientCredentials(String clientId, String secret) {

@@ -51,8 +51,8 @@ class OAuthAuthorizationControllerTest {
                 Clock.fixed(Instant.parse("2026-12-13T00:00:00Z"), ZoneOffset.UTC)
         );
         mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
-        when(authorizationCodeService.getTenantId()).thenReturn("default");
-        when(authorizationCodeService.getAppId()).thenReturn("freestep");
+        when(authorizationCodeService.getTenantId("freestep-core")).thenReturn("default");
+        when(authorizationCodeService.getAppId("freestep-core")).thenReturn("freestep");
     }
 
     @Test
@@ -82,7 +82,8 @@ class OAuthAuthorizationControllerTest {
                 UserStatus.ACTIVE
         );
         when(authFacade.authenticate(any(LoginCommand.class))).thenReturn(principal);
-        when(authorizationCodeService.issueCode(eq(principal), anyString())).thenReturn("one-time-code");
+        when(authorizationCodeService.issueCode(
+                eq("freestep-core"), eq(principal), anyString())).thenReturn("one-time-code");
 
         MvcResult result = mockMvc.perform(post("/oauth2/login")
                         .session(session)
@@ -96,6 +97,7 @@ class OAuthAuthorizationControllerTest {
         assertTrue(result.getResponse().getHeader("Location").contains("state=" + state));
         assertTrue(result.getResponse().getHeader("Cache-Control").contains("no-store"));
         verify(authFacade).authenticate(any(LoginCommand.class));
-        verify(authorizationCodeService).issueCode(eq(principal), anyString());
+        verify(authorizationCodeService).issueCode(
+                eq("freestep-core"), eq(principal), anyString());
     }
 }
