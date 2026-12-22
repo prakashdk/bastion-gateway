@@ -64,6 +64,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/actuator/health", "/actuator/info").permitAll()
                         .requestMatchers(HttpMethod.GET, "/oauth2/authorize").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/auth/service/users/*/contact").permitAll()
                         .requestMatchers(
                                 HttpMethod.POST,
                                 "/api/auth/login",

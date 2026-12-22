@@ -4,13 +4,12 @@ import com.platform.gateway.auth.api.AuthFacade;
 import com.platform.gateway.auth.api.dto.AuthResponse;
 import com.platform.gateway.auth.api.dto.RegisterCommand;
 import com.platform.gateway.auth.domain.exception.DuplicateAccountException;
-import com.platform.gateway.auth.oauth2.AuthorizationCodeService;
+import com.platform.gateway.auth.oauth2.OAuthClientAuthenticator;
+import com.platform.gateway.auth.oauth2.OAuthClientAuthenticator.AuthenticatedClient;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
-import java.nio.charset.StandardCharsets;
-import java.util.Base64;
 import java.util.Objects;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
@@ -28,15 +27,15 @@ import org.springframework.web.server.ResponseStatusException;
 public class UserRegistrationController {
 
     private final AuthFacade authFacade;
-    private final AuthorizationCodeService authorizationCodeService;
+    private final OAuthClientAuthenticator clientAuthenticator;
 
     public UserRegistrationController(
             AuthFacade authFacade,
-            AuthorizationCodeService authorizationCodeService
+            OAuthClientAuthenticator clientAuthenticator
     ) {
         this.authFacade = Objects.requireNonNull(authFacade, "authFacade must not be null");
-        this.authorizationCodeService = Objects.requireNonNull(
-                authorizationCodeService, "authorizationCodeService must not be null");
+        this.clientAuthenticator = Objects.requireNonNull(
+                clientAuthenticator, "clientAuthenticator must not be null");
     }
 
     public record UserRegistrationRequest(
@@ -52,16 +51,12 @@ public class UserRegistrationController {
             @Valid @RequestBody UserRegistrationRequest request,
             HttpServletRequest httpRequest
     ) {
-        ClientCredentials credentials = parseBasicCredentials(authorization);
-        if (credentials == null
-                || !authorizationCodeService.authenticateClient(credentials.clientId(), credentials.secret())) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid BFF client credentials");
-        }
+        AuthenticatedClient client = clientAuthenticator.authenticateBasic(authorization);
 
         try {
             AuthResponse response = authFacade.register(new RegisterCommand(
-                    authorizationCodeService.getTenantId(credentials.clientId()),
-                    authorizationCodeService.getAppId(credentials.clientId()),
+                    client.tenantId(),
+                    client.appId(),
                     request.email(),
                     request.password(),
                     request.displayName(),
@@ -77,25 +72,6 @@ public class UserRegistrationController {
         }
     }
 
-    private ClientCredentials parseBasicCredentials(String authorization) {
-        if (authorization == null || !authorization.startsWith("Basic ")) {
-            return null;
-        }
-        try {
-            String decoded = new String(
-                    Base64.getDecoder().decode(authorization.substring("Basic ".length())),
-                    StandardCharsets.UTF_8
-            );
-            int delimiter = decoded.indexOf(':');
-            if (delimiter <= 0) {
-                return null;
-            }
-            return new ClientCredentials(decoded.substring(0, delimiter), decoded.substring(delimiter + 1));
-        } catch (IllegalArgumentException ex) {
-            return null;
-        }
-    }
-
     private String extractClientIp(HttpServletRequest request) {
         String forwarded = request.getHeader("X-Forwarded-For");
         return forwarded == null || forwarded.isBlank()
@@ -103,6 +79,4 @@ public class UserRegistrationController {
                 : forwarded.split(",")[0].trim();
     }
 
-    private record ClientCredentials(String clientId, String secret) {
-    }
 }
